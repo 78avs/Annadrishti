@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep the QMI 4G modem online
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+ExecStart=/usr/local/sbin/qmi-connection run
+ExecStopPost=/usr/local/sbin/qmi-connection stop
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

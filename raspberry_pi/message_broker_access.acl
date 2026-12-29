@@ -1,0 +1,17 @@
+user rpi4
+topic write drone/s500/telemetry
+topic write drone/s500/health
+topic write drone/s500/detection
+topic write drone/s500/photo
+topic write drone/s500/photo/data
+topic write drone/s500/photo/preview
+topic write drone/s500/status
+topic write drone/s500/mission/ack
+topic write drone/s500/cmd/ack
+topic read drone/s500/cmd
+topic read drone/s500/mission/upload
+
+user s500-ground
+topic read drone/s500/#
+topic write drone/s500/cmd
+topic write drone/s500/mission/upload

@@ -1,0 +1,117 @@
+#!/bin/bash
+# Keep a QMI 4G modem online. The APN is in /etc/qmi-network.conf.
+# 4G becomes the main route only while data really passes; otherwise Wi-Fi is used and 4G is retried.
+DEVICE=/dev/cdc-wdm0
+IFACE=wwan0
+STATE=/tmp/qmi-network-state-cdc-wdm0
+RAW_IP=/sys/class/net/$IFACE/qmi/raw_ip
+CHECK_EVERY=20
+RETRY_AFTER=30
+
+value() { awk -F: -v key="$1" '{ k=$1; gsub(/^[ \t]+|[ \t]+$/, "", k); if (k == key) { v=$2; gsub(/^[ \t]+|[ \t]+$/, "", v); print v; exit } }' <<< "$SETTINGS"; }
+
+data_passes() {
+    ping -I "$IFACE" -c 1 -W 4 1.1.1.1 >/dev/null 2>&1 || ping -I "$IFACE" -c 1 -W 4 8.8.8.8 >/dev/null 2>&1 ||
+        curl -4 -s -m 8 -o /dev/null --interface "$IFACE" http://1.1.1.1/
+}
+
+# The low-priority route lets 4G be tested without sending other traffic through it.
+set_up_interface() {
+    ip link set dev "$IFACE" down
+    echo "$1" > "$RAW_IP" || true
+    ip link set dev "$IFACE" up || return 1
+    ip -4 addr flush dev "$IFACE"
+    ip addr add "$IP/$PREFIX" dev "$IFACE" || return 1
+    ip route replace default via "$GATEWAY" dev "$IFACE" metric 5000
+}
+
+not_main_route() { ip route del default dev "$IFACE" metric 50 2>/dev/null || true; }
+
+connect() {
+    local cid mask first other format
+    for _ in $(seq 1 12); do
+        [ -c "$DEVICE" ] && timeout 10 qmicli -d "$DEVICE" --dms-get-operating-mode >/dev/null 2>&1 && break
+        sleep 5
+    done
+    timeout 60 qmi-network "$DEVICE" stop >/dev/null 2>&1
+    timeout 90 qmi-network "$DEVICE" start || return 1
+    cid="$(sed -n 's/^CID="\([0-9][0-9]*\)"$/\1/p' "$STATE")"
+    [ -n "$cid" ] || return 1
+    SETTINGS="$(timeout 20 qmicli -d "$DEVICE" --wds-get-current-settings --client-cid="$cid" --client-no-release-cid)" || return 1
+    IP="$(value 'IPv4 address')"; mask="$(value 'IPv4 subnet mask')"; GATEWAY="$(value 'IPv4 gateway address')"
+    [ -n "$IP" ] && [ -n "$mask" ] && [ -n "$GATEWAY" ] || return 1
+    PREFIX="$(python3 -c 'import ipaddress,sys; print(ipaddress.IPv4Network("0.0.0.0/"+sys.argv[1]).prefixlen)' "$mask")" || return 1
+    # The modem does not always report its data format at boot, so try the other one too.
+    first="$(cat "$RAW_IP" 2>/dev/null || echo Y)"
+    if [ "$first" = Y ]; then other=N; else other=Y; fi
+    for format in "$first" "$other"; do
+        set_up_interface "$format" || continue
+        for _ in 1 2 3; do
+            data_passes && { echo "4G is working (raw_ip=$format, address $IP)"; return 0; }
+            sleep 2
+        done
+        echo "No data over 4G with raw_ip=$format"
+    done
+    return 1
+}
+
+# The Pi has no battery-backed clock, and the dashboard treats data with an old time as stale.
+clock_is_synced() { [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = yes ]; }
+sync_clock() {
+    local web_date server
+    clock_is_synced && return 0
+    systemctl restart systemd-timesyncd 2>/dev/null
+    for _ in $(seq 1 10); do
+        sleep 2
+        clock_is_synced && { echo "Clock set by the time service"; return 0; }
+    done
+    # Addresses instead of names, because name lookup may not work without Wi-Fi.
+    for server in 1.1.1.1 8.8.8.8; do
+        web_date="$(curl -4 -sSI -m 10 "https://$server" | tr -d '\r' | sed -n 's/^[Dd]ate: //p' | head -n 1)"
+        if [ -n "$web_date" ] && date -u -s "$web_date" >/dev/null; then
+            echo "Clock set from $server: $web_date"
+            return 0
+        fi
+    done
+    echo "The clock could not be set"
+    return 1
+}
+
+case "${1:-}" in
+  run)
+    clock_done=""
+    while true; do
+        if connect; then
+            ip route replace default via "$GATEWAY" dev "$IFACE" metric 50
+            # Only once per start, so the time never jumps when 4G reconnects in flight.
+            [ -n "$clock_done" ] || { sync_clock && clock_done=1; }
+            failures=0
+            while [ "$failures" -lt 3 ]; do
+                sleep "$CHECK_EVERY"
+                if data_passes; then failures=0; else failures=$((failures + 1)); fi
+            done
+            echo "4G stopped passing data; reconnecting"
+            not_main_route
+        else
+            not_main_route
+            echo "4G is not working; Wi-Fi is used if available. Next try in $RETRY_AFTER seconds"
+            sleep "$RETRY_AFTER"
+        fi
+    done
+    ;;
+  sync-clock)
+    sync_clock
+    ;;
+  stop)
+    timeout 60 qmi-network "$DEVICE" stop >/dev/null 2>&1
+    not_main_route
+    ip route del default dev "$IFACE" metric 5000 2>/dev/null
+    ip -4 addr flush dev "$IFACE" 2>/dev/null
+    ip link set dev "$IFACE" down 2>/dev/null
+    exit 0
+    ;;
+  *)
+    echo "usage: $0 {run|sync-clock|stop}" >&2
+    exit 2
+    ;;
+esac

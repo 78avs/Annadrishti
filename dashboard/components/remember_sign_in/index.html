@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><style>html,body{margin:0;padding:0;height:0;overflow:hidden}</style></head>
+<body>
+<script>
+const storageKey = "agridrone_dashboard_session";
+function post(type, extra = {}) {
+  window.parent.postMessage({isStreamlitMessage: true, type, ...extra}, "*");
+}
+post("streamlit:componentReady", {apiVersion: 1});
+post("streamlit:setFrameHeight", {height: 0});
+window.addEventListener("message", (event) => {
+  const message = event.data;
+  if (!message || message.type !== "streamlit:render") return;
+  const args = message.args || {};
+  let result = "";
+  try {
+    if (args.action === "write") {
+      localStorage.setItem(storageKey, args.token || "");
+      result = args.token || "";
+    } else if (args.action === "clear") {
+      localStorage.removeItem(storageKey);
+    } else {
+      result = localStorage.getItem(storageKey) || "";
+    }
+  } catch (_) {
+    result = "";
+  }
+  post("streamlit:setComponentValue", {value: result, dataType: "json"});
+});
+</script>
+</body>
+</html>

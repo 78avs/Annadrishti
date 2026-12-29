@@ -1,0 +1,25 @@
+[Unit]
+Description=AgriDrone S500 Pi edge runtime
+After=network-online.target tailscaled.service mosquitto.service
+Wants=network-online.target mosquitto.service
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+SupplementaryGroups=video dialout gpio
+WorkingDirectory=/opt/agridrone
+EnvironmentFile=/etc/agridrone/rpi.env
+Environment=MAVLINK20=1
+ExecStart=/opt/agridrone/.venv/bin/python -m raspberry_pi.main
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=20
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/agridrone
+
+[Install]
+WantedBy=multi-user.target

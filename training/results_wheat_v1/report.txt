@@ -1,0 +1,28 @@
+Healthy / anomaly / background model
+
+Photos per class (training / tuning / test):
+  anomaly    1500 / 250 / 500
+  background 1500 / 250 / 500
+  healthy    1500 / 250 / 500
+
+Test photos named correctly: 95.0% of 1500
+Before shrinking for the Pi: 95.8% (scores moved by 0.007 on average)
+Anomalies found:  418 of 500
+False alarms:     1 of 1000 healthy and background photos
+(an alarm needs a score of at least 0.72)
+
+Rows are the true class, columns what the model said:
+                  anomaly  background     healthy
+  anomaly             428           8          64
+  background            0         500           0
+  healthy               2           1         497
+
+By leaf width in the photo:   anomalies found   healthy flagged
+    5 pixels                 28 of 100          1 of 100
+   10 pixels                 94 of 100          0 of 100
+   20 pixels                100 of 100          0 of 100
+   40 pixels                 99 of 100          0 of 100
+   80 pixels                 97 of 100          0 of 100
+
+These results only describe photos like the ones used here. Ground-level leaf photos do not
+show how well the model works from the drone; test it on labelled drone photos first.

@@ -1,0 +1,26 @@
+# Credentials: never commit
+*.env
+!*.env.example
+.env
+.env.*
+!.env.example
+
+# Third-party Mosquitto download, which also holds local password files
+/pi_login/
+
+# Generated: Pi deployment copy (contains credentials) and update package
+/.rpi_deploy_stage/
+/pi_update.tar.gz
+
+# Local data and photos
+/dashboard/flight_data/
+/dashboard/photo_previews/
+/dashboard/downloaded_photos/
+
+# Environments, caches and tool state
+.venv*/
+__pycache__/
+*.py[cod]
+*.log
+.aider*
+.continue/
